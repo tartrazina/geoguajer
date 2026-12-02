@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Perdido en Stgo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/mapillary-js@4.1.2/dist/mapillary.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css?v=3">
+</head>
+<body class="menu">
+  <div id="viewer"></div>
+
+  <!-- HUD -->
+  <div id="hud-left" class="hud">
+    <span class="pill" id="round">Ronda 1/5</span>
+    <span class="chip" id="tier"></span>
+  </div>
+  <div id="hud-right" class="hud">
+    <button class="pill pill-btn" id="return-btn" title="Volver al punto de partida">↺ Volver al inicio</button>
+    <span class="pill" id="total">0 pts</span>
+  </div>
+
+  <!-- Mapa para adivinar -->
+  <button id="map-toggle" class="primary">🗺️ Abrir mapa</button>
+  <div id="guess">
+    <div id="map"></div>
+    <button id="guess-btn" class="primary" disabled>Pon un pin en el mapa</button>
+  </div>
+
+  <!-- Resultado de la ronda -->
+  <div id="result" class="sheet" hidden>
+    <div class="result-head">
+      <div>
+        <h2 id="r-title"></h2>
+        <p id="r-sub" class="muted"></p>
+      </div>
+      <div class="r-points"><strong id="r-pts">0</strong><span class="muted">puntos</span></div>
+    </div>
+    <div class="bar"><div id="r-bar"></div></div>
+    <p id="r-dist" class="muted"></p>
+    <button id="next-btn" class="primary">Siguiente <kbd>Enter</kbd></button>
+  </div>
+
+  <!-- Resumen final -->
+  <div id="final" class="sheet" hidden>
+    <div class="result-head">
+      <h2>Resultado final</h2>
+      <div class="r-points"><strong id="f-total">0</strong><span class="muted" id="f-max">/ 25.000</span></div>
+    </div>
+    <ol id="f-rows"></ol>
+    <div class="row-buttons">
+      <button id="share-btn" class="secondary">Copiar resultado</button>
+      <button id="menu-btn" class="primary">Jugar de nuevo</button>
+    </div>
+  </div>
+
+  <div id="loading">
+    <div class="spinner"></div>
+    <p id="loading-text">Buscando un lugar en Santiago…</p>
+  </div>
+
+  <!-- Menú -->
+  <div id="menu">
+    <div class="card">
+      <h1>Perdido en <span class="accent">Stgo</span></h1>
+      <p class="muted">Te dejamos en algún punto de Santiago. ¿Sabes dónde estás?</p>
+
+      <div class="modes">
+        <label class="mode">
+          <input type="radio" name="mode" value="clasico" checked>
+          <span><strong>Clásico</strong><small>5 rondas de menos a más difícil: una estación de Metro, dos lugares conocidos, una calle cualquiera y un lugar menos conocido.</small></span>
+        </label>
+        <label class="mode">
+          <input type="radio" name="mode" value="calles">
+          <span><strong>Calles al azar</strong><small>5 calles cualquiera de Santiago, sin lugares famosos. Para expertos.</small></span>
+        </label>
+        <label class="mode">
+          <input type="radio" name="mode" value="custom">
+          <span><strong>Elige tus lugares</strong><small>Tú eliges qué tipo de lugares aparecen.</small></span>
+        </label>
+      </div>
+
+      <div id="pois-opts" hidden>
+        <h3>Categorías</h3>
+        <div id="cats"></div>
+        <h3>¿Qué tan cerca está la imagen del lugar?</h3>
+        <label class="opt"><input type="radio" name="nivel" value="justo" checked> Justo ahí (a menos de 30 m, o dentro)</label>
+        <label class="opt"><input type="radio" name="nivel" value="todos"> También cerca (hasta 150 m, más difícil)</label>
+        <p id="pool-count" class="muted"></p>
+      </div>
+
+      <button id="play-btn" class="primary big">Jugar</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/mapillary-js@4.1.2/dist/mapillary.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="config.js?v=3"></script>
+  <script src="game.js?v=3"></script>
+</body>
+</html>
