@@ -2,6 +2,7 @@
 
 Recorta cada comuna a la zona urbana aproximada, para que el juego no busque
 imágenes en la cordillera, y simplifica los bordes para que el archivo pese poco.
+Guarda también las comunas vecinas de cada una (para el puntaje por comunas de distancia).
 
 Uso:  pip install shapely
       python scripts/build_comunas.py
@@ -47,21 +48,29 @@ def main():
         cache.write_bytes(urllib.request.urlopen(req, timeout=300).read())
     elements = json.loads(cache.read_text(encoding="utf-8"))["elements"]
 
-    features = []
+    shapes = {}
     for rel in elements:
         name = rel["tags"].get("name")
         if name not in COMUNAS:
             continue
         lines = [LineString([(p["lon"], p["lat"]) for p in m["geometry"]])
                  for m in rel["members"] if m["type"] == "way" and m.get("role") == "outer"]
-        shape = unary_union(list(polygonize(unary_union(lines))))
-        shape = shape.intersection(URBANO).simplify(0.0005, preserve_topology=True)
+        shape = unary_union(list(polygonize(unary_union(lines)))).intersection(URBANO)
         if shape.is_empty:
             print(f"  {name}: vacío tras recortar, se omite")
             continue
-        geom = json.loads(json.dumps(mapping(shape)), parse_float=lambda x: round(float(x), 5))
-        features.append({"type": "Feature", "properties": {"name": name}, "geometry": geom})
-        print(f"  {name}")
+        shapes[name] = shape
+
+    features = []
+    for name, shape in shapes.items():
+        # Vecinas: comparten más de ~200 m de borde (con los bordes sin simplificar, que en OSM
+        # son exactamente las mismas líneas). Así no cuentan las que solo se tocan en una esquina.
+        vecinas = sorted(n for n, s in shapes.items()
+                         if n != name and shape.buffer(1e-5).intersection(s.boundary).length > 0.002)
+        simple = shape.simplify(0.0005, preserve_topology=True)
+        geom = json.loads(json.dumps(mapping(simple)), parse_float=lambda x: round(float(x), 5))
+        features.append({"type": "Feature", "properties": {"name": name, "vecinas": vecinas}, "geometry": geom})
+        print(f"  {name}: {', '.join(vecinas)}")
 
     out = {"type": "FeatureCollection", "features": sorted(features, key=lambda f: f["properties"]["name"])}
     (ROOT / "comunas.geojson").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

@@ -1,4 +1,4 @@
-# Perdido en Stgo (POC)
+# ¿Dónde chucha estoy? (POC)
 
 Juego tipo "adivina dónde estás" en Santiago de Chile, con imágenes de Mapillary.
 
@@ -11,7 +11,8 @@ Juego tipo "adivina dónde estás" en Santiago de Chile, con imágenes de Mapill
 ## Límites de comunas
 
 `comunas.geojson` (límites de OpenStreetMap, recortados a la zona urbana) se usa para elegir
-puntos al azar por comuna y para decir en qué comuna estaba la imagen:
+puntos al azar por comuna, para decir en qué comuna estaba la imagen y (con las comunas vecinas
+de cada una) para el puntaje por comunas de distancia:
 
     pip install shapely
     python scripts/build_comunas.py

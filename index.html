@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Perdido en Stgo</title>
+  <title>¿Dónde chucha estoy?</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/mapillary-js@4.1.2/dist/mapillary.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body class="menu">
   <div id="viewer"></div>
@@ -31,6 +31,9 @@
     <button id="guess-btn" class="primary" disabled>Pon un pin en el mapa</button>
   </div>
 
+  <!-- Alternativas (modo 4 comunas) -->
+  <div id="choices"></div>
+
   <!-- Resultado de la ronda -->
   <div id="result" class="sheet" hidden>
     <div class="result-head">
@@ -42,7 +45,10 @@
     </div>
     <div class="bar"><div id="r-bar"></div></div>
     <p id="r-dist" class="muted"></p>
-    <button id="next-btn" class="primary">Siguiente <kbd>Enter</kbd></button>
+    <div class="row-buttons">
+      <button id="peek-btn" class="secondary">👁️ Ver imagen</button>
+      <button id="next-btn" class="primary">Siguiente <kbd>Enter</kbd></button>
+    </div>
   </div>
 
   <!-- Resumen final -->
@@ -52,10 +58,7 @@
       <div class="r-points"><strong id="f-total">0</strong><span class="muted" id="f-max">/ 25.000</span></div>
     </div>
     <ol id="f-rows"></ol>
-    <div class="row-buttons">
-      <button id="share-btn" class="secondary">Copiar resultado</button>
-      <button id="menu-btn" class="primary">Jugar de nuevo</button>
-    </div>
+    <button id="menu-btn" class="primary">Jugar de nuevo</button>
   </div>
 
   <div id="loading">
@@ -66,7 +69,7 @@
   <!-- Menú -->
   <div id="menu">
     <div class="card">
-      <h1>Perdido en <span class="accent">Stgo</span></h1>
+      <h1>¿Dónde <span class="accent">chucha</span> estoy?</h1>
       <p class="muted">Te dejamos en algún punto de Santiago. ¿Sabes dónde estás?</p>
 
       <div class="modes">
@@ -93,6 +96,11 @@
         <p id="pool-count" class="muted"></p>
       </div>
 
+      <h3>¿Cómo respondes?</h3>
+      <label class="opt"><input type="radio" name="answer" value="mapa" checked> Pin en el mapa</label>
+      <label class="opt"><input type="radio" name="answer" value="alternativas"> Elegir entre 4 comunas</label>
+      <p class="muted"><small>Cada comuna de distancia a la correcta te baja 1.000 pts. Con pin, dentro de eso sumas más mientras más cerca quedes.</small></p>
+
       <button id="play-btn" class="primary big">Jugar</button>
     </div>
   </div>
@@ -100,6 +108,6 @@
   <script src="https://unpkg.com/mapillary-js@4.1.2/dist/mapillary.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="config.js?v=3"></script>
-  <script src="game.js?v=3"></script>
+  <script src="game.js?v=7"></script>
 </body>
 </html>

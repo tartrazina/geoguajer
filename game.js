@@ -31,6 +31,19 @@ function inGeometry(pt, geom) {
   return polys.some(([outer, ...holes]) => inRing(pt, outer) && !holes.some((h) => inRing(pt, h)));
 }
 const comunaAt = (lat, lng) => COMUNAS.find((c) => inGeometry([lng, lat], c.geometry))?.properties.name;
+const comunaFeature = (name) => COMUNAS.find((c) => c.properties.name === name);
+
+// STEPS[a][b] = cuántas comunas hay que cruzar para ir de a a b (0 = la misma). Sale de las vecinas del geojson.
+let STEPS = {};
+function buildSteps() {
+  const vecinas = Object.fromEntries(COMUNAS.map((c) => [c.properties.name, c.properties.vecinas || []]));
+  for (const a in vecinas) {
+    const d = { [a]: 0 }, queue = [a];
+    for (const x of queue) for (const y of vecinas[x]) if (!(y in d)) { d[y] = d[x] + 1; queue.push(y); }
+    STEPS[a] = d;
+  }
+}
+const stepsBetween = (a, b) => STEPS[a]?.[b] ?? Infinity; // Infinity: pin fuera de las comunas del juego
 
 // Una comuna al azar (todas con la misma probabilidad) y un punto al azar dentro de ella.
 function randomPoint() {
@@ -57,7 +70,9 @@ async function searchPano() {
   if (!data || !data.length) throw new Error('sin panorámicas');
   const img = data[Math.floor(Math.random() * data.length)];
   const [lng1, lat1] = img.geometry.coordinates;
-  return { id: img.id, lat: lat1, lng: lng1, comuna: comunaAt(lat1, lng1) };
+  const comuna = comunaAt(lat1, lng1);
+  if (!comuna) throw new Error('fuera de las comunas'); // el puntaje necesita saber la comuna
+  return { id: img.id, lat: lat1, lng: lng1, comuna };
 }
 
 // La API es lenta (3-20 s): 3 búsquedas a la vez y nos quedamos con la primera que encuentre algo.
@@ -112,6 +127,7 @@ function buildRounds(mode) {
 
 // ============ Estado ============
 let mode = 'clasico';
+let answer = 'mapa';  // 'mapa' (pin) o 'alternativas' (4 comunas)
 let rounds = [];      // [{tier, poi?}]
 let round = 0;        // 1-based
 let total = 0;
@@ -126,7 +142,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution: '© OpenStreetMap',
 }).addTo(map);
 L.control.zoom({ position: 'topright' }).addTo(map);
-const layer = L.layerGroup().addTo(map);
+const layer = L.featureGroup().addTo(map);
 $('guess').addEventListener('transitionend', () => map.invalidateSize());
 
 const pinIcon = (color) => L.divIcon({
@@ -138,8 +154,8 @@ const GUESS_ICON = pinIcon('#2f6fe0');
 const TARGET_ICON = pinIcon('#d52b1e');
 
 map.on('click', (e) => {
-  if (!target || document.body.classList.contains('result') || document.body.classList.contains('final')) return;
-  guess = { lat: e.latlng.lat, lng: e.latlng.lng };
+  if (!target || answer !== 'mapa' || document.body.classList.contains('result') || document.body.classList.contains('final')) return;
+  guess = { lat: e.latlng.lat, lng: e.latlng.lng, comuna: comunaAt(e.latlng.lat, e.latlng.lng) };
   layer.clearLayers();
   L.marker(e.latlng, { icon: GUESS_ICON }).addTo(layer);
   $('guess-btn').disabled = false;
@@ -157,7 +173,49 @@ function distanceKm(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-const score = (km) => Math.round(MAX_PTS * Math.exp(-km / 1.5));
+// Puntaje escalonado: cada comuna de distancia baja un escalón de 1.000 pts (4 o más = último escalón),
+// y dentro del escalón suma más mientras más cerca de la foto quedó el pin.
+// Sin km (modo alternativas) se lleva el tope del escalón.
+const MAX_STEPS = 4;
+const STEP_PTS = MAX_PTS / (MAX_STEPS + 1);
+function score(steps, km) {
+  const base = (MAX_STEPS - Math.min(steps, MAX_STEPS)) * STEP_PTS;
+  return Math.round(base + STEP_PTS * (km == null ? 1 : Math.exp(-km / 2)));
+}
+
+function describeGuess({ steps, km, guess }) {
+  const comunas = `${steps} ${steps === 1 ? 'comuna' : 'comunas'} de distancia`;
+  if (km == null) return steps === 0 ? '¡Comuna correcta! 🎯' : `Elegiste ${guess.comuna}, a ${comunas}`;
+  if (km < 0.05) return '¡En el clavo! 🎯';
+  const where = steps === 0 ? 'en la comuna correcta' : guess.comuna ? `en ${guess.comuna}, a ${comunas}` : 'fuera de las comunas del juego';
+  return `Tu pin quedó a ${fmtDist(km)}, ${where}`;
+}
+
+// ============ Alternativas ============
+// Siempre hay una vecina; el resto varía para que la correcta no se pueda deducir del patrón de distancias.
+const PROFILES = [[1, 2, 3], [1, 1, 2], [1, 2, 2], [1, 1, 3]];
+function comunaOptions(correct) {
+  const dist = STEPS[correct];
+  const picked = [correct];
+  for (const want of PROFILES[Math.floor(Math.random() * PROFILES.length)]) {
+    // la libre más cercana a la distancia pedida, al azar entre las empatadas
+    const free = shuffle(Object.keys(dist).filter((n) => !picked.includes(n)));
+    free.sort((a, b) => Math.abs(dist[a] - want) - Math.abs(dist[b] - want));
+    picked.push(free[0]);
+  }
+  return shuffle(picked);
+}
+
+function showChoices(names) {
+  $('choices').replaceChildren(...names.map((name, i) => {
+    const b = document.createElement('button');
+    b.className = 'choice';
+    b.innerHTML = `<kbd>${i + 1}</kbd>`;
+    b.prepend(name);
+    b.addEventListener('click', () => { guess = { comuna: name }; submitGuess(); });
+    return b;
+  }));
+}
 
 // ============ Rondas ============
 function setLoading(text, isError = false) {
@@ -194,7 +252,8 @@ async function startRound() {
   const r = rounds[round - 1];
   guess = null; target = null;
   layer.clearLayers();
-  document.body.classList.remove('result', 'map-open');
+  $('choices').replaceChildren();
+  document.body.classList.remove('result', 'map-open', 'peek');
   $('result').hidden = true;
   $('guess-btn').disabled = true;
   $('guess-btn').textContent = 'Pon un pin en el mapa';
@@ -211,6 +270,7 @@ async function startRound() {
     target = await resolveTarget(r);
     if (!viewer) viewer = new mapillary.Viewer({ accessToken: TOKEN, container: 'viewer', component: { cover: false } });
     await showTarget();
+    if (answer === 'alternativas') showChoices(comunaOptions(target.comuna));
     setLoading(null);
   } catch (err) {
     setLoading(`No se pudo cargar la imagen (${err.message}). Recarga la página.`, true);
@@ -219,72 +279,81 @@ async function startRound() {
 
 function submitGuess() {
   if (!guess || !target) return;
-  const km = distanceKm(guess, target);
-  const pts = score(km);
+  const km = guess.lat == null ? null : distanceKm(guess, target);
+  const steps = stepsBetween(guess.comuna, target.comuna);
+  const pts = score(steps, km);
   total += pts;
   const r = rounds[round - 1];
   const title = target.name || (target.comuna ? `Una calle de ${target.comuna}` : 'Una calle de Santiago');
   const sub = target.name ? `${POIS.categorias[target.cat]} · ${target.comuna}` : 'Calle al azar';
-  results.push({ tier: r.tier, title, sub, km, pts, target, guess });
+  const h = { tier: r.tier, title, sub, km, steps, pts, target, guess };
+  results.push(h);
 
-  drawRound(guess, target, true);
+  const group = drawRound(guess, target, true);
   document.body.classList.remove('map-open');
   document.body.classList.add('result');
-  resizeMap(() => map.fitBounds(L.latLngBounds([[guess.lat, guess.lng], [target.lat, target.lng]]).pad(0.35), { maxZoom: 16 }));
+  resizeMap(() => map.fitBounds(group.getBounds().pad(0.35), { maxZoom: 16 }));
 
   $('total').textContent = `${fmtInt(total)} pts`;
   $('r-title').textContent = title;
   $('r-sub').textContent = sub;
   $('r-pts').textContent = fmtInt(pts);
-  $('r-dist').textContent = km < 0.05 ? '¡En el clavo! 🎯' : `Tu pin quedó a ${fmtDist(km)}`;
+  $('r-dist').textContent = describeGuess(h);
   $('r-bar').style.width = '0';
   requestAnimationFrame(() => requestAnimationFrame(() => { $('r-bar').style.width = `${(pts / MAX_PTS) * 100}%`; }));
+  $('peek-btn').textContent = '👁️ Ver imagen';
   $('next-btn').innerHTML = `${round === rounds.length ? 'Ver resultado final' : 'Siguiente'} <kbd>Enter</kbd>`;
   $('result').hidden = false;
 }
 
+// Dibuja una ronda en el mapa y devuelve su grupo (para hacer zoom a ella).
 function drawRound(g, t, withLabel) {
-  L.polyline([[g.lat, g.lng], [t.lat, t.lng]], { color: '#111', weight: 2, dashArray: '6 6' }).addTo(layer);
-  L.marker([g.lat, g.lng], { icon: GUESS_ICON }).addTo(layer);
-  const m = L.marker([t.lat, t.lng], { icon: TARGET_ICON }).addTo(layer);
+  const group = L.featureGroup().addTo(layer);
+  if (g.lat != null) {
+    L.polyline([[g.lat, g.lng], [t.lat, t.lng]], { color: '#111', weight: 2, dashArray: '6 6' }).addTo(group);
+    L.marker([g.lat, g.lng], { icon: GUESS_ICON }).addTo(group);
+  } else {
+    // modo alternativas: se pinta la comuna elegida
+    L.geoJSON(comunaFeature(g.comuna), { interactive: false, style: { color: '#2f6fe0', weight: 2, fillOpacity: 0.2 } }).addTo(group);
+  }
+  const m = L.marker([t.lat, t.lng], { icon: TARGET_ICON }).addTo(group);
   if (withLabel && t.name) m.bindTooltip(t.name, { permanent: true, direction: 'top', offset: [0, -34], className: 'poi-label' });
+  return group;
 }
 
 function showFinal() {
   round = rounds.length;
   $('result').hidden = true;
-  document.body.classList.remove('result');
+  document.body.classList.remove('result', 'peek');
   document.body.classList.add('final');
   layer.clearLayers();
-  results.forEach((h) => drawRound(h.guess, h.target, false));
-  const pts = results.flatMap((h) => [[h.guess.lat, h.guess.lng], [h.target.lat, h.target.lng]]);
-  resizeMap(() => pts.length && map.fitBounds(L.latLngBounds(pts).pad(0.15), { maxZoom: 15 }));
+  const groups = results.map((h) => drawRound(h.guess, h.target, false));
+  resizeMap(() => map.fitBounds(layer.getBounds().pad(0.15), { maxZoom: 15 }));
 
   $('f-total').textContent = fmtInt(total);
   $('f-max').textContent = `/ ${fmtInt(rounds.length * MAX_PTS)}`;
   $('f-rows').innerHTML = '';
-  results.forEach((h) => {
+  results.forEach((h, i) => {
     const li = document.createElement('li');
     li.innerHTML = `<span class="dot ${TIERS[h.tier].cls}"></span><span class="name"></span><span class="pts">${fmtInt(h.pts)}</span>`;
     li.querySelector('.name').textContent = h.title;
     const small = document.createElement('small');
-    small.textContent = fmtDist(h.km);
+    small.textContent = h.km == null ? h.guess.comuna : fmtDist(h.km);
     li.querySelector('.name').append(small);
     li.title = `${h.title} — ${h.sub}`;
-    li.addEventListener('click', () => map.fitBounds(L.latLngBounds([[h.guess.lat, h.guess.lng], [h.target.lat, h.target.lng]]).pad(0.35), { maxZoom: 16 }));
+    li.addEventListener('click', () => map.fitBounds(groups[i].getBounds().pad(0.35), { maxZoom: 16 }));
     $('f-rows').append(li);
   });
-  $('share-btn').textContent = 'Copiar resultado';
   $('final').hidden = false;
-}
-
-function shareText() {
-  const squares = results.map((h) => (h.pts >= 4000 ? '🟩' : h.pts >= 2000 ? '🟨' : '🟥')).join('');
-  return `Perdido en Stgo — ${fmtInt(total)}/${fmtInt(rounds.length * MAX_PTS)}\n${squares}`;
 }
 
 $('guess-btn').addEventListener('click', submitGuess);
 $('next-btn').addEventListener('click', startRound);
+$('peek-btn').addEventListener('click', () => {
+  const peek = document.body.classList.toggle('peek');
+  $('peek-btn').textContent = peek ? '🗺️ Ver mapa' : '👁️ Ver imagen';
+  if (!peek) resizeMap();
+});
 $('menu-btn').addEventListener('click', showMenu);
 $('return-btn').addEventListener('click', () => target && viewer && showTarget().catch(() => {}));
 $('map-toggle').addEventListener('click', () => {
@@ -292,19 +361,15 @@ $('map-toggle').addEventListener('click', () => {
   $('map-toggle').textContent = open ? '✕ Cerrar mapa' : '🗺️ Abrir mapa';
   resizeMap();
 });
-$('share-btn').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(shareText());
-    $('share-btn').textContent = '¡Copiado!';
-  } catch {
-    $('share-btn').textContent = 'No se pudo copiar';
-  }
-});
 
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || document.body.classList.contains('menu')) return;
-  if (!$('result').hidden) { e.preventDefault(); startRound(); }
-  else if (guess && !document.body.classList.contains('final')) { e.preventDefault(); submitGuess(); }
+  if (document.body.classList.contains('menu') || document.body.classList.contains('final')) return;
+  if (e.key === 'Enter') {
+    if (!$('result').hidden) { e.preventDefault(); startRound(); }
+    else if (guess) { e.preventDefault(); submitGuess(); }
+  } else if (answer === 'alternativas' && $('result').hidden) {
+    $('choices').children[Number(e.key) - 1]?.click(); // teclas 1-4
+  }
 });
 
 // ============ Menú ============
@@ -317,6 +382,7 @@ function selectedPois() {
 
 function updateMenu() {
   mode = document.querySelector('input[name=mode]:checked').value;
+  answer = document.querySelector('input[name=answer]:checked').value;
   $('pois-opts').hidden = mode !== 'custom';
   if (mode === 'custom') {
     const n = selectedPois().length;
@@ -341,6 +407,7 @@ $('play-btn').addEventListener('click', () => {
   rounds = buildRounds(mode);
   round = 0; total = 0; results = [];
   document.body.classList.remove('menu');
+  document.body.classList.toggle('choices', answer === 'alternativas');
   if (rounds.some((r) => !r.poi) && !pending) prefetch();
   startRound();
 });
@@ -363,11 +430,12 @@ if (!TOKEN || TOKEN.startsWith('MLY|PEGA')) {
   setLoading('Falta el token de Mapillary: copia config.example.js a config.js y pega tu token.', true);
 } else {
   Promise.all([
-    fetch('comunas.geojson').then((r) => r.json()),
-    fetch('pois.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch('comunas.geojson?v=2').then((r) => r.json()),
+    fetch('pois.json?v=2').then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ])
     .then(([geo, pois]) => {
       COMUNAS = geo.features;
+      buildSteps();
       L.geoJSON(geo, { interactive: false, style: { color: '#333', weight: 1, opacity: 0.35, fillOpacity: 0 } }).addTo(map);
       POIS = pois;
       if (POIS) {
